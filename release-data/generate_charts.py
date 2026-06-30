@@ -210,6 +210,92 @@ plt.tight_layout()
 plt.savefig(f'{OUT}/09_cadence_comparison.png', dpi=180)
 plt.close()
 
+# ===== TELEMETRY DATA (sample data — replace with fetch_telemetry.py output) =====
+
+telemetry_sizes = [
+    ("1-3 nodes", 89),
+    ("4-10 nodes", 34),
+    ("11-25 nodes", 12),
+    ("26-50 nodes", 5),
+    ("51-100 nodes", 2),
+    ("100+ nodes", 1),
+]
+
+telemetry_versions = [
+    ("4.21", 78),
+    ("4.20", 35),
+    ("4.19", 18),
+    ("4.22", 6),
+    ("4.18", 4),
+    ("4.17", 2),
+]
+
+telemetry_platforms = [
+    ("AWS", 52),
+    ("VSphere", 31),
+    ("BareMetal", 24),
+    ("Azure", 15),
+    ("GCP", 9),
+    ("OpenStack", 6),
+    ("Unknown", 4),
+    ("oVirt", 2),
+]
+
+# ===== 10. Deployment Sizes =====
+size_labels = [s[0] for s in telemetry_sizes]
+size_counts = [s[1] for s in telemetry_sizes]
+
+fig, ax = plt.subplots(figsize=(7, 3.5))
+y = np.arange(len(size_labels))
+bars = ax.barh(y, size_counts, color=BLUE, height=0.5)
+for i, v in enumerate(size_counts):
+    ax.text(v + 1, i, str(v), va='center', fontweight='bold', fontsize=10)
+ax.set_yticks(y)
+ax.set_yticklabels(size_labels)
+ax.set_xlabel('Clusters')
+ax.set_title('OKD Deployment Sizes (Q2 2026)')
+ax.invert_yaxis()
+plt.tight_layout()
+plt.savefig(f'{OUT}/10_deployment_sizes.png', dpi=180)
+plt.close()
+
+# ===== 11. Versions in Use =====
+ver_labels = [v[0] for v in telemetry_versions]
+ver_counts = [v[1] for v in telemetry_versions]
+
+fig, ax = plt.subplots(figsize=(7, 3.5))
+y = np.arange(len(ver_labels))
+bars = ax.barh(y, ver_counts, color=GREEN, height=0.5)
+for i, v in enumerate(ver_counts):
+    ax.text(v + 1, i, str(v), va='center', fontweight='bold', fontsize=10)
+ax.set_yticks(y)
+ax.set_yticklabels(ver_labels)
+ax.set_xlabel('Clusters')
+ax.set_title('OKD Versions in Use (Q2 2026)')
+ax.invert_yaxis()
+plt.tight_layout()
+plt.savefig(f'{OUT}/11_versions.png', dpi=180)
+plt.close()
+
+# ===== 12. Platforms =====
+plat_labels = [p[0] for p in telemetry_platforms]
+plat_counts = [p[1] for p in telemetry_platforms]
+plat_colors = [BLUE, GREEN, ORANGE, '#6a5acd', '#20b2aa', GRAY, '#aaa', RED]
+
+fig, ax = plt.subplots(figsize=(7, 4))
+y = np.arange(len(plat_labels))
+bars = ax.barh(y, plat_counts, color=plat_colors[:len(plat_labels)], height=0.5)
+for i, v in enumerate(plat_counts):
+    ax.text(v + 1, i, str(v), va='center', fontweight='bold', fontsize=10)
+ax.set_yticks(y)
+ax.set_yticklabels(plat_labels)
+ax.set_xlabel('Clusters')
+ax.set_title('OKD Platforms in Use (Q2 2026)')
+ax.invert_yaxis()
+plt.tight_layout()
+plt.savefig(f'{OUT}/12_platforms.png', dpi=180)
+plt.close()
+
 print("All charts generated successfully.")
 print(f"Output: {OUT}/")
 for f in sorted(os.listdir(OUT)):

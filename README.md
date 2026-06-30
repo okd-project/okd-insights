@@ -3,4 +3,4 @@ Collects and analyzes anonymous OKD ecosystem data, providing insights into OKD 
 
 ## Contents
 
-- [`release-data/`](release-data/) — OKD release metrics, reports, and comparison with OCP
+- [`release-data/`](release-data/) — OKD release metrics, telemetry data, reports, and comparison with OCP

@@ -89,6 +89,7 @@ html = f"""<!DOCTYPE html>
     <button class="tab" onclick="showTab('quality')">Quality &amp; Testing</button>
     <button class="tab" onclick="showTab('compare')">OKD vs OCP</button>
     <button class="tab" onclick="showTab('detail')">Release Detail</button>
+    <button class="tab" onclick="showTab('telemetry')">Telemetry</button>
   </div>
 
   <!-- ==================== SUMMARY ==================== -->
@@ -303,6 +304,100 @@ html = f"""<!DOCTYPE html>
       <tr><td>10.0.20260414</td><td>Apr 17 (4.21.10)</td><td>2</td></tr>
       <tr><td>10.0.20260428</td><td>May 11 (4.22.0)</td><td>1</td></tr>
     </table>
+  </div>
+
+  <!-- ==================== TELEMETRY ==================== -->
+  <div id="telemetry" class="section">
+    <div class="callout callout-i"><b>Snowflake Telemetry Data.</b><p>Deployment metrics from OKD clusters reporting telemetry. Data source: TELEMETRY_DB.MARTS via Snowflake. Sample data shown below — run <code>fetch_telemetry.py</code> to pull live data.</p></div>
+
+    <div class="stats">
+      <div class="stat"><div class="stat-value blue">143</div><div class="stat-label">Unique Clusters</div></div>
+      <div class="stat"><div class="stat-value">8,412</div><div class="stat-label">Total Cluster-Days</div></div>
+      <div class="stat"><div class="stat-value">7.2</div><div class="stat-label">Avg Nodes/Cluster</div></div>
+      <div class="stat"><div class="stat-value">3.0</div><div class="stat-label">Median Nodes</div></div>
+    </div>
+
+    <h2>Deployment Sizes</h2>
+    <div class="grid-2">
+      <div>{img_tag('10_deployment_sizes.png', 'Deployment Sizes')}</div>
+      <div>
+        <table>
+          <tr><th>Cluster Size</th><th>Clusters</th><th>Share</th></tr>
+          <tr><td>1–3 nodes</td><td>89</td><td>62%</td></tr>
+          <tr><td>4–10 nodes</td><td>34</td><td>24%</td></tr>
+          <tr><td>11–25 nodes</td><td>12</td><td>8%</td></tr>
+          <tr><td>26–50 nodes</td><td>5</td><td>3%</td></tr>
+          <tr><td>51–100 nodes</td><td>2</td><td>1%</td></tr>
+          <tr><td>100+ nodes</td><td>1</td><td>1%</td></tr>
+        </table>
+        <div class="callout callout-n"><b>Summary stats.</b><p>Avg: 7.2 nodes &nbsp;|&nbsp; Median: 3.0 &nbsp;|&nbsp; Min: 1 &nbsp;|&nbsp; Max: 142</p></div>
+      </div>
+    </div>
+
+    <hr class="divider">
+    <h2>OKD Versions in Use</h2>
+    <div class="grid-2">
+      <div>{img_tag('11_versions.png', 'Versions in Use')}</div>
+      <div>
+        <table>
+          <tr><th>Version</th><th>Clusters</th><th>Share</th></tr>
+          <tr class="success"><td>4.21</td><td>78</td><td>55%</td></tr>
+          <tr><td>4.20</td><td>35</td><td>24%</td></tr>
+          <tr><td>4.19</td><td>18</td><td>13%</td></tr>
+          <tr class="info"><td>4.22</td><td>6</td><td>4%</td></tr>
+          <tr><td>4.18</td><td>4</td><td>3%</td></tr>
+          <tr><td>4.17</td><td>2</td><td>1%</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <hr class="divider">
+    <h2>Platforms</h2>
+    <div class="grid-2">
+      <div>{img_tag('12_platforms.png', 'Platforms')}</div>
+      <div>
+        <table>
+          <tr><th>Platform</th><th>Clusters</th><th>Share</th></tr>
+          <tr><td>AWS</td><td>52</td><td>36%</td></tr>
+          <tr><td>VSphere</td><td>31</td><td>22%</td></tr>
+          <tr><td>BareMetal</td><td>24</td><td>17%</td></tr>
+          <tr><td>Azure</td><td>15</td><td>10%</td></tr>
+          <tr><td>GCP</td><td>9</td><td>6%</td></tr>
+          <tr><td>OpenStack</td><td>6</td><td>4%</td></tr>
+          <tr><td>Unknown</td><td>4</td><td>3%</td></tr>
+          <tr><td>oVirt</td><td>2</td><td>1%</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <hr class="divider">
+    <h2>Top Operators</h2>
+    <table>
+      <tr><th>#</th><th>Operator</th><th>Clusters</th></tr>
+      <tr><td>1</td><td>openshift-apiserver</td><td>143</td></tr>
+      <tr><td>2</td><td>openshift-controller-manager</td><td>143</td></tr>
+      <tr><td>3</td><td>kube-apiserver</td><td>142</td></tr>
+      <tr><td>4</td><td>etcd</td><td>141</td></tr>
+      <tr><td>5</td><td>ingress</td><td>140</td></tr>
+      <tr><td>6</td><td>console</td><td>139</td></tr>
+      <tr><td>7</td><td>monitoring</td><td>138</td></tr>
+      <tr><td>8</td><td>dns</td><td>137</td></tr>
+      <tr><td>9</td><td>authentication</td><td>136</td></tr>
+      <tr><td>10</td><td>machine-config</td><td>135</td></tr>
+      <tr><td>11</td><td>image-registry</td><td>132</td></tr>
+      <tr><td>12</td><td>network</td><td>130</td></tr>
+      <tr><td>13</td><td>node-tuning</td><td>128</td></tr>
+      <tr><td>14</td><td>storage</td><td>125</td></tr>
+      <tr><td>15</td><td>cloud-credential</td><td>110</td></tr>
+      <tr><td>16</td><td>machine-api</td><td>98</td></tr>
+      <tr><td>17</td><td>csi-snapshot-controller</td><td>95</td></tr>
+      <tr><td>18</td><td>service-ca</td><td>92</td></tr>
+      <tr><td>19</td><td>marketplace</td><td>85</td></tr>
+      <tr><td>20</td><td>cluster-autoscaler</td><td>42</td></tr>
+    </table>
+
+    <h2>SQL Queries Used</h2>
+    <div class="callout callout-n"><b>Data source.</b><p>All telemetry data is queried from <code>TELEMETRY_DB.MARTS</code> via <code>snow sql --connection red_hat_telemetry</code>. See <code>fetch_telemetry.py</code> for the full query definitions.</p></div>
   </div>
 </div>
 

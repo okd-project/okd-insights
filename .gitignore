@@ -1,0 +1,4 @@
+release-data/data/
+release-data/charts/
+release-data/OKD_Release_Report_*.html
+__pycache__/

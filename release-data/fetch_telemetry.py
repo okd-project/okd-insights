@@ -120,6 +120,7 @@ def run_query(sql):
     cmd = [
         "snow", "sql", "-q", sql,
         "--connection", CONNECTION,
+        "--format", "json",
     ]
     print(f"Running: snow sql ...", file=sys.stderr)
     result = subprocess.run(
@@ -134,7 +135,12 @@ def run_query(sql):
     )
     if result.returncode != 0:
         print(f"  ERROR: {result.stderr}", file=sys.stderr)
-    return stdout
+        return []
+    try:
+        return json.loads(stdout)
+    except json.JSONDecodeError:
+        print(f"  WARNING: Could not parse JSON output, storing raw", file=sys.stderr)
+        return stdout
 
 
 def main():

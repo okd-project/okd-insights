@@ -1,128 +1,74 @@
-# OKD Release Data & Report
+# OKD Release Data & Insights Report
 
-Scripts and reports for tracking OKD SCOS stable release metrics, Snowflake telemetry data, cadence, quality, and comparison with OCP (OpenShift Container Platform).
+Scripts that build one OKD insights report: release cadence, stream acceptance, rebase/SCOS lead times, GitHub issues with verified Jira links, and Snowflake telemetry.
 
-## Quick Start
+## Quick start
 
 ```bash
 cd release-data
+pip install -r requirements.txt
 
-# Generate a YTD report (default)
-python3 run_report.py
+# Full local report (SSO Snowflake + live releases/GitHub). Writes ../public/index.html
+python3 run_report.py --preset ytd
 
-# Or use a preset
-python3 run_report.py --preset prev-quarter
-python3 run_report.py --preset current-quarter
-python3 run_report.py --preset last-30d
+# CI-style: live releases/GitHub, reuse committed data/telemetry.json
+python3 run_report.py --preset ytd --skip-telemetry-fetch
 
-# Custom date range
-python3 run_report.py --start-date 2026-01-01 --end-date 2026-06-30
-
-# Skip Snowflake telemetry (if you don't have access)
-python3 run_report.py --skip-telemetry
-
-# Re-generate report from cached data (skip fetching)
-python3 run_report.py --skip-fetch
+# Offline demo from fixtures
+python3 run_report.py --offline --output /tmp/okd-insights-demo.html
+pytest -q
 ```
 
-This produces a self-contained interactive HTML report that can be opened in any browser.
+Release streams come from the live catalog `GET /api/v1/releasestreams/all`. There is no checked-in stream list. Every id matching `N-scos-stable` feeds cadence. `N-scos-next` is the try-out list. Ids ending in `-nightly` are nightly, `X.Y.Z-0.okd-scos` ids are CI, and `4-stable` is kept as its own non-SCOS list.
 
-## Date Range Presets
+GitHub issues are fetched from `okd-project/okd` only. A Jira key written in the issue form, or an `issues.redhat.com/browse/...` link, is checked against the public Jira API. No Jira token is required. A token is used only when `JIRA_API_TOKEN` is set. Text mentions stay in triage.
 
-| Preset | Range |
-|--------|-------|
-| `ytd` (default) | Jan 1 of current year – today |
-| `prev-quarter` | Previous calendar quarter |
-| `current-quarter` | Current quarter start – today |
-| `last-30d` | Last 30 days |
+Snowflake uses the `snow` CLI connection `red_hat_telemetry` (local SSO / external browser). A failed query is reported as unavailable and is not shown as zero clusters. GitHub Actions does not call Snowflake; it reuses the committed `data/telemetry.json` snapshot (`--skip-telemetry-fetch`).
 
-Custom ranges via `--start-date` and `--end-date` override presets.
+## Success metrics covered
 
-## Running Scripts Individually
+- Per-version finished waits, plus days since the last accepted release
+- Release counts by class (regular / minor / hotfix / rejected / exceptional)
+- Kubernetes rebase → stable lead time, from the GitHub publish time to the first stable OKD release that contains that version
+- SCOS → stable lead time, from the date in the CoreOS build name to the first stable OKD release that contains that build
+- Installer boot image updates in `scos.json`, compared with the RHEL files `coreos-rhel-10.json` and `coreos-rhel-9.json`
+- Release-critical blockers (the narrow label and milestone rule) as a Summary count beside open GitHub issues
+- Stream acceptance on fetched tags, and job results
+- Verified Jira links and a separate triage list on the Issues tab
+- Adoption by the major.minor that was actually observed, and operator popularity
+- Metric dictionary (from `metric_definitions.yaml`)
 
-```bash
-# 1. Fetch release data (with date range)
-python3 fetch_releases.py --start-date 2026-01-01 --end-date 2026-06-30 > data/okd_releases.json
-
-# 2. (Optional) Fetch OCP data for comparison
-python3 fetch_ocp_releases.py --start-date 2026-01-01 --end-date 2026-06-30 > data/ocp_releases.json
-
-# 3. (Optional) Fetch telemetry data from Snowflake
-python3 fetch_telemetry.py --start-date 2026-04-01 --end-date 2026-06-30 > data/telemetry.json
-
-# 4. Generate chart images
-python3 generate_charts.py --data-dir data/
-
-# 5. Build the self-contained HTML report
-python3 build_html_report.py --data-dir data/
-```
-
-## Data Flow
-
-```
-run_report.py --preset ytd
-  ├── fetch_releases.py      → data/okd_releases.json
-  ├── fetch_ocp_releases.py  → data/ocp_releases.json
-  ├── fetch_telemetry.py     → data/telemetry.json  (optional)
-  ├── generate_charts.py     → charts/*.png
-  └── build_html_report.py   → OKD_Release_Report_<range>.html
-```
-
-Shared module `report_data.py` loads the JSON files and computes all derived stats — imported by both chart and HTML generators.
-
-## Data Sources
-
-### Release Controller APIs
-
-All release data is pulled live from the OKD Release Controller APIs:
-
-- **OKD**: https://amd64.origin.releases.ci.openshift.org/
-- **OCP** (for comparison): https://amd64.ocp.releases.ci.openshift.org/
-
-Key endpoints used:
-- `/api/v1/releasestream/{stream}/tags` — all tags with phase and pullSpec
-- `/api/v1/releasestream/{stream}/release/{tag}` — detailed release info (changelog, upgrade tests, CI results)
-
-### Snowflake Telemetry
-
-Deployment and adoption data is queried from the Snowflake telemetry database:
-
-- **Database**: `TELEMETRY_DB`, **Schema**: `MARTS`
-- **Connection**: `red_hat_telemetry` (via `snow sql` CLI)
-- **Tables**: `TELEMETRY`, `TELEMETRY_OPERATOR_SUCCEEDED`
-
-Queries cover: deployment counts, cluster sizes, OKD versions in use, top operators, and platform distribution. See `fetch_telemetry.py` for the full SQL definitions.
-
-## Files
+## Config files
 
 | File | Purpose |
 |------|---------|
-| `run_report.py` | CLI orchestrator with date range presets |
-| `report_data.py` | Shared data loading and stats computation module |
-| `fetch_releases.py` | Fetches detailed release data from the OKD 4-scos-stable stream |
-| `fetch_ocp_releases.py` | Fetches release data from OCP 4-stable for comparison |
-| `fetch_telemetry.py` | Fetches OKD telemetry data from Snowflake |
-| `generate_charts.py` | Generates matplotlib chart images (PNG) from JSON data |
-| `build_html_report.py` | Assembles the final self-contained HTML report from JSON data |
-| `data/` | Fetched JSON data files (generated) |
-| `charts/` | Generated chart images (PNG) |
+| `metric_definitions.yaml` | Dictionary / KPI contracts |
+| `release_overrides.yaml` | Manual release classification |
+| `release_exceptions.yaml` | Recorded line reasons, including the 4.22 stop |
+| `scos_events.yaml` | Optional correction for a CoreOS build date |
+| `github_sources.yaml` | Repository, critical labels, Jira pattern |
+| `jira_link_approvals.yaml` | One-way approvals when Jira has no remote link |
 
-## Report Sections
+## Data flow
 
-1. **Executive Summary** — total releases, acceptance rate, cadence, versions shipped
-2. **Release Timeline** — cadence chart, cumulative releases, image changes per release
-3. **Quality & Testing** — blocking CI job results, upgrade test matrix
-4. **OKD vs OCP** — head-to-head comparison of release velocity, cadence, and acceptance
-5. **Release Detail** — full inventory with K8s versions, CoreOS builds, upgrade paths
-6. **Telemetry** — Snowflake-sourced deployment metrics: cluster counts, sizes, version adoption, operator usage, platform distribution
+```
+run_report.py
+  ├── fetch_releases.py       → data/okd_releases.json      (live in CI)
+  ├── fetch_github_health.py  → data/github_health.json     (live in CI)
+  ├── fetch_telemetry.py      → data/telemetry.json         (local SSO; committed for CI)
+  ├── generate_charts.py      → ../public/charts/*.png
+  └── build_html_report.py    → ../public/index.html
+```
+
+A fetch, chart build, or HTML build that fails does not replace the previous output file, and `run_report.py` exits non-zero.
+
+`data/telemetry.json` is tracked in git for quarterly Pages publishes. Other files under `data/` stay gitignored.
 
 ## Requirements
 
 - Python 3.10+
-- `matplotlib` (for chart generation)
-- `snowflake-cli` (for telemetry queries — optional, only needed for `fetch_telemetry.py`)
-- No other external dependencies — data fetching uses stdlib `urllib`
-
-```bash
-pip install matplotlib
-```
+- `pip install -r requirements.txt`
+- Optional: `GITHUB_TOKEN` (higher GitHub API rate limits)
+- Optional: `JIRA_API_TOKEN` and `JIRA_EMAIL` when a public Jira read is not enough
+- `oc` on PATH, used to read the Kubernetes version and CoreOS build inside each stable release
+- Local only: Snowflake CLI `snow` with connection `red_hat_telemetry` (SSO) when refreshing `data/telemetry.json`

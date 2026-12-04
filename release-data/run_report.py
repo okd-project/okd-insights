@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
+"""Orchestrate the OKD insights report. One report includes releases, GitHub, and telemetry."""
+
+from __future__ import annotations
+
 import argparse
 import os
 import subprocess
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.dirname(SCRIPT_DIR)
 
 PRESETS = {
     "ytd": "Year to date (Jan 1 – today)",
@@ -19,12 +24,11 @@ def resolve_date_range(args):
     if args.start_date and args.end_date:
         return date.fromisoformat(args.start_date), date.fromisoformat(args.end_date)
 
-    today = date.today()
+    today = datetime.now(timezone.utc).date()
     preset = args.preset or "ytd"
 
     if preset == "ytd":
         return date(today.year, 1, 1), today
-
     if preset == "last-30d":
         return today - timedelta(days=30), today
 
@@ -51,95 +55,104 @@ def resolve_date_range(args):
     sys.exit(1)
 
 
-def run_script(script, args_list, output_file=None):
+def run_script(script, args_list, output_file=None, timeout=600):
+    """Run a child script. A non-zero exit does not replace an existing output file."""
     cmd = [sys.executable, os.path.join(SCRIPT_DIR, script)] + args_list
-    print(f"\n{'='*60}", file=sys.stderr)
+    print(f"\n{'=' * 60}", file=sys.stderr)
     print(f"Running: {script} {' '.join(args_list)}", file=sys.stderr)
-    print(f"{'='*60}", file=sys.stderr)
+    print(f"{'=' * 60}", file=sys.stderr)
 
     if output_file:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-        if result.stderr:
-            print(result.stderr, end='', file=sys.stderr)
-        if result.returncode != 0:
-            print(f"WARNING: {script} exited with code {result.returncode}", file=sys.stderr)
+        # stdout is the JSON document. stderr stays on the terminal so a long fetch shows progress.
+        result = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, timeout=timeout)
+        if result.returncode != 0 or not (result.stdout or "").strip():
+            print(f"ERROR: {script} exited with code {result.returncode}", file=sys.stderr)
             return False
-        with open(output_file, 'w') as f:
+        with open(output_file, "w") as f:
             f.write(result.stdout)
         print(f"  -> Saved to {output_file}", file=sys.stderr)
         return True
-    else:
-        result = subprocess.run(cmd, timeout=300)
-        return result.returncode == 0
+
+    result = subprocess.run(cmd, timeout=timeout)
+    if result.returncode != 0:
+        print(f"ERROR: {script} exited with code {result.returncode}", file=sys.stderr)
+        return False
+    return True
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Generate OKD release report with date range presets",
+        description="Generate OKD insights report",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""Date range presets:
-  ytd              Year to date (Jan 1 – today) [default]
-  prev-quarter     Previous quarter
-  current-quarter  Current quarter
-  last-30d         Last 30 days
-
-Examples:
-  python3 run_report.py                              # YTD report
-  python3 run_report.py --preset prev-quarter        # Previous quarter
-  python3 run_report.py --start-date 2026-01-01 --end-date 2026-06-30
-  python3 run_report.py --skip-telemetry             # Skip Snowflake queries
-  python3 run_report.py --skip-fetch                 # Re-generate from cached data
-""")
-    parser.add_argument("--preset", choices=list(PRESETS.keys()), default="ytd",
-                        help="Date range preset (default: ytd)")
-    parser.add_argument("--start-date", help="Custom start date (YYYY-MM-DD)")
-    parser.add_argument("--end-date", help="Custom end date (YYYY-MM-DD)")
-    parser.add_argument("--skip-ocp", action="store_true", help="Skip OCP data fetch")
-    parser.add_argument("--skip-telemetry", action="store_true", help="Skip Snowflake telemetry fetch")
-    parser.add_argument("--skip-fetch", action="store_true", help="Skip all fetching, use cached data")
-    parser.add_argument("--data-dir", help="Data directory (default: release-data/data/)")
-    parser.add_argument("--output", help="Output HTML file path")
+        epilog="""Examples:
+  python3 run_report.py --preset last-30d
+  python3 run_report.py --skip-telemetry-fetch --preset ytd
+  python3 run_report.py --offline --output /tmp/okd-insights-demo.html
+""",
+    )
+    parser.add_argument("--preset", choices=list(PRESETS.keys()), default="ytd")
+    parser.add_argument("--start-date")
+    parser.add_argument("--end-date")
+    parser.add_argument("--skip-fetch", action="store_true")
+    parser.add_argument(
+        "--skip-telemetry-fetch",
+        action="store_true",
+        help="Reuse committed data/telemetry.json (CI without Snowflake SSO)",
+    )
+    parser.add_argument("--offline", action="store_true",
+                        help="Use fixtures/tests/fixtures data only")
+    parser.add_argument("--data-dir")
+    parser.add_argument("--output")
     args = parser.parse_args()
 
     start, end = resolve_date_range(args)
     data_dir = args.data_dir or os.path.join(SCRIPT_DIR, "data")
+    if args.offline:
+        data_dir = args.data_dir or os.path.join(SCRIPT_DIR, "tests", "fixtures")
+        args.skip_fetch = True
     os.makedirs(data_dir, exist_ok=True)
 
-    print(f"OKD Release Report Generator", file=sys.stderr)
+    print("OKD Insights Report Generator", file=sys.stderr)
     print(f"Date range: {start} to {end}", file=sys.stderr)
-    if args.start_date and args.end_date:
-        print(f"Mode: custom range", file=sys.stderr)
-    else:
-        print(f"Preset: {args.preset or 'ytd'} ({PRESETS.get(args.preset or 'ytd', '')})", file=sys.stderr)
 
     okd_path = os.path.join(data_dir, "okd_releases.json")
-    ocp_path = os.path.join(data_dir, "ocp_releases.json")
     telemetry_path = os.path.join(data_dir, "telemetry.json")
+    github_path = os.path.join(data_dir, "github_health.json")
 
     if not args.skip_fetch:
         date_args = ["--start-date", start.isoformat(), "--end-date", end.isoformat()]
-
-        run_script("fetch_releases.py", date_args, okd_path)
-
-        if not args.skip_ocp:
-            run_script("fetch_ocp_releases.py", date_args, ocp_path)
-
-        if not args.skip_telemetry:
-            run_script("fetch_telemetry.py", date_args, telemetry_path)
+        if not run_script("fetch_releases.py", date_args, okd_path, timeout=900):
+            sys.exit(1)
+        if args.skip_telemetry_fetch:
+            if not os.path.exists(telemetry_path):
+                print(
+                    f"ERROR: --skip-telemetry-fetch requires {telemetry_path}. "
+                    "Refresh locally with fetch_telemetry.py (SSO) and commit that file.",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+            print(f"Reusing committed telemetry snapshot: {telemetry_path}", file=sys.stderr)
+        elif not run_script("fetch_telemetry.py", date_args, telemetry_path):
+            sys.exit(1)
+        if not run_script("fetch_github_health.py", date_args, github_path, timeout=600):
+            sys.exit(1)
 
     if not os.path.exists(okd_path):
-        print(f"\nERROR: {okd_path} not found. Cannot generate report.", file=sys.stderr)
+        print(f"\nERROR: {okd_path} not found.", file=sys.stderr)
         sys.exit(1)
 
-    chart_args = ["--data-dir", data_dir]
-    run_script("generate_charts.py", chart_args)
+    charts_dir = os.path.join(REPO_ROOT, "public", "charts")
+    os.makedirs(charts_dir, exist_ok=True)
 
-    report_args = ["--data-dir", data_dir, "--charts-dir", os.path.join(SCRIPT_DIR, "charts")]
-    if args.output:
-        report_args += ["--output", args.output]
-    run_script("build_html_report.py", report_args)
+    chart_args = ["--data-dir", data_dir, "--output-dir", charts_dir]
+    if not run_script("generate_charts.py", chart_args):
+        sys.exit(1)
 
-    print(f"\nDone.", file=sys.stderr)
+    report_out = args.output or os.path.join(REPO_ROOT, "public", "index.html")
+    report_args = ["--data-dir", data_dir, "--charts-dir", charts_dir, "--output", report_out]
+    if not run_script("build_html_report.py", report_args):
+        sys.exit(1)
+    print("\nDone.", file=sys.stderr)
 
 
 if __name__ == "__main__":

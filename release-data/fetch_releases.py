@@ -1,121 +1,137 @@
+#!/usr/bin/env python3
+"""Fetch OKD releases from every stream the release controller currently lists."""
+
+from __future__ import annotations
+
 import argparse
 import json
+import os
+import re
 import sys
-import urllib.request
-import ssl
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
-BASE = "https://amd64.origin.releases.ci.openshift.org"
-STREAM = "4-scos-stable"
+from public_signals import attach_public_signals
+from release_client import fetch_json, fetch_stream_releases
 
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
-def _make_ssl_context():
-    ctx = ssl.create_default_context()
-    try:
-        import certifi
-        ctx.load_verify_locations(certifi.where())
-    except (ImportError, Exception):
-        pass
-    return ctx
+BASE_URL = "https://amd64.origin.releases.ci.openshift.org"
+CATALOG_PATH = "/api/v1/releasestreams/all"
 
 
-_ctx = _make_ssl_context()
+def classify_stream(stream_id: str) -> dict:
+    """Assign a role from the stream id. Only N-scos-stable feeds cadence."""
+    if re.fullmatch(r"\d+-scos-stable", stream_id):
+        role, cadence, counts = "stable", True, True
+    elif re.fullmatch(r"\d+-scos-next", stream_id):
+        role, cadence, counts = "next", False, False
+    elif stream_id.endswith("-nightly"):
+        role, cadence, counts = "nightly", False, False
+    elif re.fullmatch(r"\d+\.\d+\.\d+-0\.okd-scos", stream_id):
+        role, cadence, counts = "ci", False, False
+    elif stream_id == "4-stable":
+        role, cadence, counts = "legacy", False, False
+    else:
+        role, cadence, counts = "other", False, False
+    return {
+        "id": stream_id,
+        "role": role,
+        "feeds_cadence": cadence,
+        "feeds_counts": counts,
+    }
 
 
-def fetch_json(url):
-    req = urllib.request.Request(url)
-    try:
-        with urllib.request.urlopen(req, context=_ctx, timeout=30) as resp:
-            return json.loads(resp.read().decode())
-    except urllib.error.URLError as e:
-        if "CERTIFICATE_VERIFY_FAILED" in str(e):
-            ctx = ssl._create_unverified_context()
-            with urllib.request.urlopen(req, context=ctx, timeout=30) as resp:
-                return json.loads(resp.read().decode())
-        raise
-
-
-def parse_created(created_str):
-    if not created_str or created_str.startswith("0001"):
-        return None
-    return datetime.fromisoformat(created_str.replace("Z", "+00:00")).date()
+def discover_stream_ids(base_url: str = BASE_URL) -> list[str]:
+    """Return stream ids from the live catalog. Empty or failed catalogs raise."""
+    catalog = fetch_json(f"{base_url}{CATALOG_PATH}")
+    if not isinstance(catalog, dict) or not catalog:
+        raise RuntimeError("release stream catalog was empty or not a JSON object")
+    return sorted(str(stream_id) for stream_id in catalog.keys())
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Fetch OKD SCOS stable release data")
+    parser = argparse.ArgumentParser(description="Fetch OKD multi-stream release data")
     parser.add_argument("--start-date", help="Start date YYYY-MM-DD (default: Jan 1 current year)")
     parser.add_argument("--end-date", help="End date YYYY-MM-DD (default: today)")
+    parser.add_argument("--base-url", default=BASE_URL)
     args = parser.parse_args()
 
-    start_date = date.fromisoformat(args.start_date) if args.start_date else date(date.today().year, 1, 1)
-    end_date = date.fromisoformat(args.end_date) if args.end_date else date.today()
+    today = datetime.now(timezone.utc).date()
+    start_date = date.fromisoformat(args.start_date) if args.start_date else date(today.year, 1, 1)
+    end_date = date.fromisoformat(args.end_date) if args.end_date else today
 
+    try:
+        stream_ids = discover_stream_ids(args.base_url)
+    except Exception as e:
+        print(f"ERROR: could not list release streams: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    stream_defs = [classify_stream(sid) for sid in stream_ids]
     print(f"Date range: {start_date} to {end_date}", file=sys.stderr)
+    print(f"Streams: {[s['id'] for s in stream_defs]}", file=sys.stderr)
 
-    tags_data = fetch_json(f"{BASE}/api/v1/releasestream/{STREAM}/tags")
-    tags = tags_data["tags"]
+    by_stream: dict = {}
+    coverage: list = []
 
-    results = []
-    for i, tag in enumerate(tags):
-        name = tag["name"]
-        phase = tag["phase"]
-        print(f"[{i+1}/{len(tags)}] Fetching {name}...", file=sys.stderr)
-        try:
-            detail = fetch_json(f"{BASE}/api/v1/releasestream/{STREAM}/release/{name}")
-            created = detail.get("changeLogJson", {}).get("to", {}).get("created", "")
-            promoted_from = detail.get("changeLogJson", {}).get("to", {}).get("promotedFrom", "")
-            digest = detail.get("changeLogJson", {}).get("to", {}).get("digest", "")
+    for sdef in stream_defs:
+        sid = sdef["id"]
+        print(f"\n=== Fetching stream {sid} ({sdef['role']}) ===", file=sys.stderr)
+        releases, meta = fetch_stream_releases(
+            args.base_url,
+            sid,
+            start_date,
+            end_date,
+            feeds_cadence=sdef["feeds_cadence"],
+            fetch_detail=sdef["role"] in ("stable", "next", "legacy"),
+            include_payload_facts=sdef["feeds_cadence"],
+        )
+        meta["role"] = sdef["role"]
+        meta["feeds_cadence"] = sdef["feeds_cadence"]
+        meta["feeds_counts"] = sdef["feeds_counts"]
+        coverage.append(meta)
+        by_stream[sid] = {
+            "stream": sid,
+            "role": sdef["role"],
+            "feeds_cadence": sdef["feeds_cadence"],
+            "feeds_counts": sdef["feeds_counts"],
+            "releases": releases,
+            "coverage": meta,
+        }
+        print(
+            f"  -> {meta['status']}: {meta['tags_in_window']} in window "
+            f"(of {meta['tags_seen']} tags)"
+            + (f" error={meta['error']}" if meta.get("error") else ""),
+            file=sys.stderr,
+        )
 
-            dt = parse_created(created)
-            if dt and dt < start_date:
-                print(f"  -> {created} before {start_date}, stopping", file=sys.stderr)
-                break
+    stable_ids = [s["id"] for s in stream_defs if s["feeds_cadence"]]
+    stable_id = stable_ids[0] if stable_ids else (stream_defs[0]["id"] if stream_defs else "")
+    stable_releases = []
+    for sid in stable_ids:
+        stable_releases.extend(by_stream.get(sid, {}).get("releases", []))
 
-            if dt and dt > end_date:
-                print(f"  -> {created} after {end_date}, skipping", file=sys.stderr)
-                continue
-
-            blocking_jobs = detail.get("results", {}).get("blockingJobs", {})
-            job_results = {}
-            for jname, jdata in blocking_jobs.items():
-                job_results[jname] = {"state": jdata.get("state", ""), "url": jdata.get("url", "")}
-
-            upgrades_to = detail.get("upgradesTo", [])
-            upgrade_summary = {
-                "total_paths": len(upgrades_to),
-                "total_successes": sum(u.get("Success", 0) for u in upgrades_to),
-                "total_failures": sum(u.get("Failure", 0) for u in upgrades_to),
-            }
-
-            components = detail.get("changeLogJson", {}).get("components", [])
-            new_images = len(detail.get("changeLogJson", {}).get("newImages", []) or [])
-            rebuilt_images = len(detail.get("changeLogJson", {}).get("rebuiltImages", []) or [])
-            updated_images = len(detail.get("changeLogJson", {}).get("updatedImages", []) or [])
-
-            results.append({
-                "name": name,
-                "phase": phase,
-                "pullSpec": tag["pullSpec"],
-                "created": created,
-                "promotedFrom": promoted_from,
-                "digest": digest,
-                "blockingJobs": job_results,
-                "upgrades": upgrade_summary,
-                "components": components,
-                "imageChanges": {
-                    "new": new_images,
-                    "rebuilt": rebuilt_images,
-                    "updated": updated_images,
-                }
-            })
-        except Exception as e:
-            print(f"  ERROR: {e}", file=sys.stderr)
-            results.append({
-                "name": name, "phase": phase, "pullSpec": tag["pullSpec"],
-                "created": "", "error": str(e)
-            })
-
-    print(json.dumps(results, indent=2))
+    doc = {
+        "schema_version": 2,
+        "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "report_start_utc": start_date.isoformat(),
+        "report_end_utc": end_date.isoformat(),
+        "source": args.base_url,
+        "stable_stream": stable_id,
+        "stable_streams": stable_ids,
+        "streams": by_stream,
+        "coverage": coverage,
+        "releases": stable_releases,
+    }
+    print("\n=== Public lead-time dates ===", file=sys.stderr)
+    attach_public_signals(
+        doc,
+        stable_ids,
+        args.base_url,
+        start_date,
+        end_date,
+        os.path.join(SCRIPT_DIR, "data", "payload_facts_cache.json"),
+    )
+    print(json.dumps(doc, indent=2))
 
 
 if __name__ == "__main__":

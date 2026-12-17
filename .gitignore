@@ -1,4 +1,14 @@
-release-data/data/
-release-data/charts/
+# Keep Snowflake snapshot in git for CI Pages (no service account / SSO in Actions).
+# Everything else under data/ stays local-only.
+release-data/data/**
+!release-data/data/telemetry.json
 release-data/OKD_Release_Report_*.html
+release-data/**/__pycache__/
+release-data/.pytest_cache/
 __pycache__/
+.pytest_cache/
+*.pyc
+public/charts/
+public/index.html
+.DS_Store
+.venv/
